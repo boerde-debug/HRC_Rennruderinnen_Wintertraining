@@ -232,6 +232,21 @@ tr.pending td{color:var(--muted)}
 .hist{align-self:flex-start;padding-left:0;font-size:13px}
 .history{margin:0;padding-left:18px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
 .history b{color:var(--ink);font-weight:600}
+.role.elected{background:var(--sunken)}
+.pill.elect{background:var(--ink);color:var(--bg)}
+.holders{display:flex;flex-direction:column;gap:6px}
+.hrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px}
+.hacts{display:flex;flex-wrap:wrap;gap:2px}
+.hacts .btn{font-size:13px;padding:4px 8px}
+.notice.intro{max-width:none;margin:0}
+.checkline{display:flex;gap:8px;align-items:center;font-size:14px}
+.checkline input{width:18px;height:18px}
+.news{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.news.isdone{opacity:.65}
+.ndate{width:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:10px;background:var(--accent-soft);color:var(--accent);padding:6px 0;align-self:start}
+.ndate b{font-family:var(--f-display);font-size:28px;line-height:1}
+.ndate span{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.ndate.hint{background:transparent;border:2px solid var(--warn);color:var(--warn);min-height:58px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-weight:600;z-index:20;max-width:calc(100% - 32px)}
 .empty{padding:28px 18px;text-align:center;color:var(--muted)}
 @media (prefers-reduced-motion:no-preference){.unit,.wk{transition:border-color .15s,background .15s}}
@@ -352,6 +367,7 @@ function lastAt(doc){ const e=(doc&&doc.entries)||{}; let m=null; for(const v of
 const CFG = window.WT_CONFIG || {};
 const LS_KEY = "wt-login";
 const S = { sb:null, login:null, role:null, me:undefined, all:null, board:null, bv:null, tf:null, taskForm:null, roleForm:null, confirm:null, take:null, histOpen:null, showDone:false, busy:false, allLoading:false, boardLoading:false,
+  news:null, newsLoading:false, newsErr:false, newsForm:null, showPast:false,
   tab:null, week:null, editing:null, draft:{}, sel:null, readonly:false, regEdit:false, loaded:false,
   auth:{code:"", busy:false, step:"code", role:null} };
 function isCoach(){ return S.role==="coach"; }
@@ -410,18 +426,19 @@ async function saveProfile(name,group){
 }
 function logout(){
   writeLogin(null);
-  Object.assign(S,{login:null, role:null, me:undefined, all:null, board:null, taskForm:null, roleForm:null, confirm:null, take:null, tab:null, week:null, editing:null, sel:null, regEdit:false,
+  Object.assign(S,{login:null, role:null, me:undefined, all:null, board:null, news:null, newsForm:null, taskForm:null, roleForm:null, confirm:null, take:null, tab:null, week:null, editing:null, sel:null, regEdit:false,
     auth:{code:"", busy:false, step:"code", role:null}});
   render();
 }
 
 /* ---------- Navigation ---------- */
-function route(){ const h=(location.hash||"").replace(/^#/,""); return (h==="training"||h==="aufgaben")?h:"start"; }
-window.addEventListener("hashchange",()=>{ S.editing=null; S.taskForm=null; S.roleForm=null; S.confirm=null; window.scrollTo(0,0); render(); });
+function route(){ const h=(location.hash||"").replace(/^#/,""); return ["training","aufgaben","news"].includes(h)?h:"start"; }
+window.addEventListener("hashchange",()=>{ S.editing=null; S.taskForm=null; S.roleForm=null; S.newsForm=null; S.take=null; S.confirm=null; window.scrollTo(0,0); render(); });
 const HEAD = {
   start:   {eyebrow:"Saison 2026/27", title:"HRC Rennruderinnen"},
   training:{eyebrow:"Rennruderinnen · 19.10.2026 – 22.02.2027", title:"Wintertraining 26/27"},
-  aufgaben:{eyebrow:"HRC Rennruderinnen", title:"Wer macht was?"}
+  aufgaben:{eyebrow:"HRC Rennruderinnen", title:"Wer macht was?"},
+  news:    {eyebrow:"HRC Rennruderinnen", title:"News"}
 };
 function ensureAll(){ if(S.all===null && !S.allLoading && S.login){ S.allLoading=true; loadAll().then(()=>{ S.allLoading=false; render(); }); } }
 function ensureBoard(){ if(S.board===null && !S.boardLoading && S.login){ S.boardLoading=true; loadBoard().then(()=>{ S.boardLoading=false; render(); }); } }
@@ -454,7 +471,8 @@ function render(){
   bar.hidden=false;
   bar.append(el("span",{class:"muted"}, isCoach()?"Trainerin":S.login.name), el("button",{class:"btn ghost",onclick:logout},"Abmelden"));
 
-  if(r==="start"){ ensureBoard(); app.append(startView()); return; }
+  if(r==="start"){ ensureBoard(); ensureNews(); app.append(startView()); return; }
+  if(r==="news"){ ensureNews(); app.append(newsView()); return; }
   if(r==="aufgaben"){ ensureBoard(); app.append(boardView()); return; }
 
   // Wintertraining
@@ -489,21 +507,25 @@ function startView(){
   if(S.board){
     const open=S.board.tasks.filter(t=>t.status!=="erledigt");
     const mine=me?open.filter(t=>(t.assignees||[]).includes(me)).length:0;
-    const free=S.board.roles.filter(x=>!x.holder).length;
+    const free=S.board.roles.filter(x=>!x.elected&&!holdersOf(x).length).length;
     const parts=[open.length+" offene Aufgabe"+(open.length===1?"":"n")];
     if(me) parts.push(mine+" davon deine");
     if(free) parts.push(free+(free===1?" Amt frei":" Ämter frei"));
     boardLine=parts.join(" · ");
   }
   grid.append(tile("#aufgaben","Organisation","Wer macht was?",boardLine,ICON_LIST));
-  grid.append(el("div",{class:"tile soon","aria-disabled":"true"},
-    el("span",{class:"eyebrow"},"Demnächst"),
-    el("span",{class:"tt"},"Weitere Funktion"),
-    el("span",{class:"tl"},"Hier ist Platz für die nächste Idee der Mannschaft.")));
+  let newsLine="Termine und wichtige Hinweise";
+  if(S.news){
+    const next=upcoming()[0], hints=S.news.filter(n=>n.kind==="hinweis").length;
+    if(next) newsLine="Nächster Termin: "+fmtDay(next.event_date)+" · "+next.title;
+    else if(hints) newsLine=hints+(hints===1?" wichtiger Hinweis":" wichtige Hinweise");
+  }
+  grid.append(tile("#news","Aktuelles","News",newsLine,ICON_NEWS));
   box.append(grid);
   return box;
 }
 const ICON_OAR='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 40 L30 14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M28 16 l6 -10 6 2 -2 8 -8 4z" fill="currentColor"/><path d="M8 42 l4 -4" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".55"/></svg>';
+const ICON_NEWS='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="10" width="34" height="31" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M7 18h34" stroke="currentColor" stroke-width="2.5"/><path d="M15 6v8M33 6v8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="13" y="24" width="8" height="7" rx="1.5" fill="currentColor"/><path d="M26 27h9M13 35h22" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" opacity=".55"/></svg>';
 const ICON_LIST='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="9" width="8" height="8" rx="2" fill="currentColor"/><rect x="8" y="21" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2.5"/><rect x="8" y="33" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M22 13h18M22 25h18M22 37h12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 function tile(href,eyebrow,title,line,icon){
   const ic=el("span",{class:"ti"}); ic.innerHTML=icon;
@@ -812,14 +834,16 @@ async function loadBoard(){
   try{ const d=await call("wt_board",{p_code:S.login.code}); S.board={tasks:d.tasks||[], roles:d.roles||[], names:d.names||[]}; }
   catch(err){ S.board={tasks:[],roles:[],names:[]}; handleError(err,"„Wer macht was?“ konnte nicht geladen werden."); }
 }
-async function boardCall(fn,args,okMsg){
+async function boardCall(fn,args,okMsg,reload){
   S.busy=true; render();
-  try{ await call(fn,{p_code:S.login.code,...args}); await loadBoard(); if(okMsg) toast(okMsg); return true; }
-  catch(err){ handleError(err, /duplicate|unique/.test(err.message)?"Das gibt es schon.":"Speichern fehlgeschlagen. Bitte noch einmal versuchen."); return false; }
+  try{ await call(fn,{p_code:S.login.code,...args}); await (reload||loadBoard)(); if(okMsg) toast(okMsg); return true; }
+  catch(err){ const m=err.message||"";
+    handleError(err, /duplicate|unique/.test(m)?"Das gibt es schon.":/elected_role/.test(m)?"Gewählte Vereinsämter kann nur die Trainerin eintragen oder ändern.":/function .* does not exist|Could not find the function/i.test(m)?"Die Datenbank ist noch nicht aktualisiert (03_aemter_news.sql).":"Speichern fehlgeschlagen. Bitte noch einmal versuchen."); return false; }
   finally{ S.busy=false; render(); }
 }
 function allNames(){
   const set=new Set([...ROSTER[1],...ROSTER[2],...((S.board&&S.board.names)||[])]);
+  for(const r of (S.board&&S.board.roles)||[]) for(const h of holdersOf(r)) set.add(h.holder);
   return [...set].sort((a,b)=>a.localeCompare(b,"de"));
 }
 function isoToday(){ const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
@@ -833,13 +857,13 @@ function boardView(){
   const box=el("div",{class:"board"});
   if(!S.board){ box.append(el("div",{class:"empty"},"Wird geladen …")); return box; }
   const openN=S.board.tasks.filter(t=>t.status!=="erledigt").length;
-  const free=S.board.roles.filter(r=>!r.holder).length;
+  const free=S.board.roles.filter(r=>!r.elected&&!holdersOf(r).length).length;
   S.bv=S.bv||"tasks";
   const seg=el("div",{class:"tabs seg",role:"tablist"});
   for(const [id,lbl] of [["tasks","Aufgaben · "+openN],["roles","Ämter"+(free?" · "+free+" frei":"")]])
-    seg.append(el("button",{role:"tab","aria-selected":String(S.bv===id),onclick:()=>{S.bv=id;S.taskForm=null;S.roleForm=null;S.confirm=null;render();}},lbl));
+    seg.append(el("button",{role:"tab","aria-selected":String(S.bv===id),onclick:()=>{S.bv=id;S.taskForm=null;S.roleForm=null;S.confirm=null;S.take=null;render();}},lbl));
   box.append(el("div",{class:"boardbar"},seg,
-    el("button",{class:"btn primary",onclick:()=>{ if(S.bv==="tasks") S.taskForm={title:"",kind:"kurz",due:"",notes:"",assignees:[]}; else S.roleForm={title:"",description:""}; render(); }},
+    el("button",{class:"btn primary",onclick:()=>{ if(S.bv==="tasks") S.taskForm={title:"",kind:"kurz",due:"",notes:"",assignees:[]}; else S.roleForm={title:"",description:"",elected:false}; render(); }},
       S.bv==="tasks"?"+ Neue Aufgabe":"+ Neues Amt")));
   box.append(S.bv==="tasks"?tasksView():rolesView());
   return box;
@@ -853,6 +877,7 @@ function tasksView(){
   S.tf=S.tf||"alle";
   const filters=[["alle","Alle offenen"],["kurz","Kurzfristig"],["mittel","Mittelfristig"]];
   if(me) filters.splice(1,0,["meine","Meine"]);
+  box.append(el("p",{class:"muted intro"},"Aufgaben können mehrere Personen gemeinsam übernehmen – einfach auf „Ich mache mit“ tippen."));
   box.append(el("div",{class:"filters"},filters.map(([id,l])=>el("button",{class:"fchip","aria-pressed":String(S.tf===id),onclick:()=>{S.tf=id;render();}},l))));
   const open=S.board.tasks.filter(t=>t.status!=="erledigt")
     .filter(t=>S.tf==="alle"||(S.tf==="meine"?(t.assignees||[]).includes(me):t.kind===S.tf))
@@ -936,12 +961,16 @@ function taskForm(f){
   return box;
 }
 
-/* Ämter */
+/* Ämter – mehrere Personen pro Amt, Amtszeit in der Regel ein Jahr, gewählte Vereinsämter */
+function holdersOf(r){ return Array.isArray(r.holders)?r.holders:[]; }
+function isoPlusYear(){ const d=new Date(); d.setFullYear(d.getFullYear()+1); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
 function rolesView(){
   const box=el("div",{class:"stack"});
   if(S.roleForm && !S.roleForm.id) box.append(roleForm(S.roleForm));
-  box.append(el("p",{class:"muted intro"},"Ämter wechseln: Wer ein Amt übernimmt, kann eine Amtszeit festlegen und es danach wieder abgeben. Der Verlauf zeigt, wer es vorher hatte."));
-  const roles=[...S.board.roles].sort((a,b)=>(!!a.holder-!!b.holder)||a.title.localeCompare(b.title,"de"));
+  box.append(el("div",{class:"notice intro"},
+    el("p",{style:"margin:0 0 6px"},el("b",{},"Ämter werden am besten für ein Jahr übernommen"),", gern auch zu mehreren. Wer früher tauschen möchte, kümmert sich selbstständig um Ersatz."),
+    el("p",{class:"muted",style:"margin:0"},"Bootsbauerin und Zeugwartinnen sind gewählte Ämter im Verein. Für sie kann man sich hier nicht anmelden.")));
+  const roles=[...S.board.roles].sort((a,b)=>(!!a.elected-!!b.elected)||(!!holdersOf(a).length-!!holdersOf(b).length)||a.title.localeCompare(b.title,"de"));
   if(!roles.length) box.append(el("p",{class:"muted none"},"Noch keine Ämter angelegt."));
   const grid=el("div",{class:"roles"});
   for(const r of roles) grid.append(roleCard(r));
@@ -950,51 +979,66 @@ function rolesView(){
 }
 function roleCard(r){
   if(S.roleForm && S.roleForm.id===r.id) return roleForm(S.roleForm);
-  const me=myName(), mine=me&&r.holder===me, today=isoToday();
-  const expired=r.holder&&r.until&&r.until<today;
-  const card=el("article",{class:"role"+(r.holder?"":" free")+(mine?" mine":"")});
+  const me=myName(), today=isoToday(), hs=holdersOf(r), elected=!!r.elected, coach=isCoach();
+  const mine=!!me&&hs.some(h=>h.holder===me);
+  const card=el("article",{class:"role"+(elected?" elected":hs.length?"":" free")+(mine?" mine":"")});
   card.append(el("div",{class:"thead"},el("h3",{},r.title),
-    !r.holder?el("span",{class:"pill free"},"frei"):expired?el("span",{class:"pill warnp"},"Amtszeit abgelaufen"):null));
+    elected?el("span",{class:"pill elect"},"Gewähltes Vereinsamt"):!hs.length?el("span",{class:"pill free"},"frei"):null));
   if(r.description) card.append(el("div",{class:"desc"},r.description));
-  if(r.holder){
-    card.append(el("div",{class:"holder"},chip(r.holder),el("span",{class:"muted"},"seit "+fmtDay(r.since,true))));
-    card.append(el("div",{class:"muted small"}, r.until?(expired?"Geplant bis "+fmtDay(r.until,true)+" – Zeit für einen Wechsel.":"Amtszeit bis "+fmtDay(r.until,true)):"Keine Amtszeit festgelegt."));
-  } else card.append(el("div",{class:"nobody"},"Niemand hat dieses Amt gerade."));
+  if(elected) card.append(el("div",{class:"muted small"},"Wird im Verein gewählt – keine Anmeldung über diese Seite."));
+
+  if(hs.length){
+    const list=el("div",{class:"holders"});
+    for(const h of hs){
+      const expired=!!(h.until&&h.until<today), isMe=h.holder===me;
+      const when=[h.since?"seit "+fmtDay(h.since,true):"", h.until?"bis "+fmtDay(h.until,true):""].filter(Boolean).join(" · ");
+      const row=el("div",{class:"hrow"},
+        el("div",{class:"holder"},chip(h.holder), when?el("span",{class:"muted small"},when):null,
+          expired?el("span",{class:"pill warnp"},"Amtszeit abgelaufen"):null));
+      const acts=el("div",{class:"hacts"});
+      if(isMe&&!elected) acts.append(el("button",{class:"btn ghost",onclick:()=>{S.take={id:r.id,who:me,until:h.until||"",mode:"until"};render();}},"Amtszeit ändern"));
+      if((isMe&&!elected)||coach){
+        const ck="r"+r.id+":"+h.holder;
+        if(S.confirm===ck) acts.append(el("span",{class:"confirm"},isMe?"Amt abgeben?":"Austragen?",
+          el("button",{class:"btn danger",onclick:()=>{S.confirm=null;boardCall("wt_role_leave",{p_id:r.id,p_name:h.holder},isMe?"Amt abgegeben":"Ausgetragen");}},isMe?"Abgeben":"Austragen"),
+          el("button",{class:"btn ghost",onclick:()=>{S.confirm=null;render();}},"Nein")));
+        else acts.append(el("button",{class:"btn ghost",onclick:()=>{S.confirm=ck;render();}},isMe?"Abgeben":"Austragen"));
+      }
+      if(acts.childNodes.length) row.append(acts);
+      list.append(row);
+    }
+    card.append(list);
+  } else card.append(el("div",{class:elected?"muted small":"nobody"},elected?"Noch niemand eingetragen.":"Niemand hat dieses Amt gerade."));
 
   const take=S.take&&S.take.id===r.id?S.take:null;
   if(take){
-    const sel=el("select",{id:"take-who-"+r.id,onchange:e=>{take.who=e.target.value;}}, allNames().map(n=>el("option",{value:n,selected:n===take.who},n)));
+    const names=allNames().filter(n=>take.mode==="until"||!hs.some(h=>h.holder===n));
+    if(!take.who||!names.includes(take.who)) take.who=names[0]||"";
+    const sel=el("select",{id:"take-who-"+r.id,onchange:e=>{take.who=e.target.value;render();}}, names.map(n=>el("option",{value:n,selected:n===take.who},n)));
     const until=el("input",{id:"take-until-"+r.id,type:"date",value:take.until||"",oninput:e=>{take.until=e.target.value;}});
     card.append(el("form",{class:"takeform",onsubmit:async ev=>{
       ev.preventDefault(); if(!take.who){ toast("Bitte eine Person wählen."); return; }
-      const ok = take.mode==="until" ? await boardCall("wt_role_until",{p_id:r.id,p_until:take.until||null},"Amtszeit gespeichert")
-                                     : await boardCall("wt_role_take",{p_id:r.id,p_name:take.who,p_until:take.until||null},take.who===me?"Du hast das Amt übernommen":"Eingetragen");
+      const ok=await boardCall("wt_role_join",{p_id:r.id,p_name:take.who,p_until:take.until||null},
+        take.mode==="until"?"Amtszeit gespeichert":take.who===me?"Du hast das Amt übernommen":"Eingetragen");
       if(ok){ S.take=null; render(); }
     }},
       take.mode==="until"?null:el("label",{class:"f"},"Wer?",sel),
-      el("label",{class:"f"},"Amtszeit bis (optional)",until),
-      r.holder&&take.mode!=="until"?el("p",{class:"muted small",style:"margin:0"},r.holder+" gibt das Amt damit ab."):null,
-      el("div",{class:"actions"},el("button",{class:"btn primary",type:"submit",disabled:S.busy},take.mode==="until"?"Speichern":"Übernehmen"),
+      el("label",{class:"f"},elected?"Gewählt bis (optional)":"Amtszeit bis",until),
+      elected?null:el("p",{class:"muted small",style:"margin:0"},"Vorgeschlagen ist ein Jahr. Wer früher tauschen möchte, kümmert sich selbst um Ersatz."),
+      el("div",{class:"actions"},el("button",{class:"btn primary",type:"submit",disabled:S.busy},take.mode==="until"?"Speichern":take.who===me?"Übernehmen":"Eintragen"),
         el("button",{class:"btn ghost",type:"button",onclick:()=>{S.take=null;render();}},"Abbrechen"))));
   } else {
     const a=el("div",{class:"actions"});
-    if(mine){
-      a.append(el("button",{class:"btn",onclick:()=>{S.take={id:r.id,who:me,until:r.until||"",mode:"until"};render();}},"Amtszeit ändern"));
+    if(!elected){
+      if(me&&!mine) a.append(el("button",{class:"btn primary",onclick:()=>{S.take={id:r.id,who:me,until:isoPlusYear(),mode:"take"};render();}},hs.length?"Ich mache mit":"Ich übernehme"));
+      a.append(el("button",{class:"btn",onclick:()=>{S.take={id:r.id,who:"",until:isoPlusYear(),mode:"take"};render();}},"Jemanden eintragen"));
+    } else if(coach){
+      a.append(el("button",{class:"btn",onclick:()=>{S.take={id:r.id,who:"",until:"",mode:"take"};render();}},"Gewählte eintragen"));
     }
-    if(r.holder && (mine||isCoach())){
-      if(S.confirm==="r"+r.id) a.append(el("span",{class:"confirm"},"Amt abgeben?",
-        el("button",{class:"btn danger",onclick:()=>{S.confirm=null;boardCall("wt_role_release",{p_id:r.id},"Amt abgegeben");}},"Abgeben"),
-        el("button",{class:"btn ghost",onclick:()=>{S.confirm=null;render();}},"Nein")));
-      else a.append(el("button",{class:"btn",onclick:()=>{S.confirm="r"+r.id;render();}},"Abgeben"));
-    }
-    if(!mine){
-      a.append(el("button",{class:"btn"+(r.holder?"":" primary"),onclick:()=>{S.take={id:r.id,who:me||allNames()[0],until:"",mode:"take"};render();}},
-        me ? (r.holder?"Übernehmen":"Ich übernehme") : "Jemanden eintragen"));
-    }
-    a.append(el("button",{class:"btn ghost",onclick:()=>{S.roleForm={id:r.id,title:r.title,description:r.description||""};render();}},"Bearbeiten"));
-    card.append(a);
+    if(!elected||coach) a.append(el("button",{class:"btn ghost",onclick:()=>{S.roleForm={id:r.id,title:r.title,description:r.description||"",elected};render();}},"Bearbeiten"));
+    if(a.childNodes.length) card.append(a);
   }
-  const hist=(r.history||[]).filter(h=>h.to_date);
+  const hist=r.history||[];
   if(hist.length){
     const open=S.histOpen===r.id;
     card.append(el("button",{class:"btn ghost hist",onclick:()=>{S.histOpen=open?null:r.id;render();}},(open?"▾ ":"▸ ")+"Verlauf · "+hist.length));
@@ -1006,12 +1050,15 @@ function roleForm(f){
   const box=el("form",{class:"panel tform",onsubmit:async ev=>{
     ev.preventDefault();
     if(!f.title.trim()){ toast("Bitte einen Namen für das Amt eingeben."); return; }
-    const ok=await boardCall("wt_role_save",{p_id:f.id||null,p_title:f.title,p_description:f.description},f.id?"Gespeichert":"Amt angelegt");
+    const ok=await boardCall("wt_role_save",{p_id:f.id||null,p_title:f.title,p_description:f.description,p_elected:!!f.elected},f.id?"Gespeichert":"Amt angelegt");
     if(ok){ S.roleForm=null; render(); }
   }});
   box.append(el("h3",{},f.id?"Amt bearbeiten":"Neues Amt"));
   box.append(el("label",{class:"f"},"Bezeichnung",el("input",{id:"role-title",value:f.title,maxlength:"80",placeholder:"z. B. Getränkewartin",oninput:e=>{f.title=e.target.value;}})));
   box.append(el("label",{class:"f"},"Was gehört dazu? (optional)",el("textarea",{id:"role-desc",maxlength:"1000",oninput:e=>{f.description=e.target.value;}},f.description||"")));
+  if(isCoach()) box.append(el("label",{class:"checkline"},
+    el("input",{type:"checkbox",id:"role-elected",checked:f.elected?true:null,onchange:e=>{f.elected=e.target.checked;}}),
+    el("span",{},"Gewähltes Vereinsamt – man kann sich nicht selbst eintragen")));
   const a=el("div",{class:"actions"},
     el("button",{class:"btn primary",type:"submit",disabled:S.busy},f.id?"Speichern":"Amt anlegen"),
     el("button",{class:"btn ghost",type:"button",onclick:()=>{S.roleForm=null;S.confirm=null;render();}},"Abbrechen"));
@@ -1022,6 +1069,82 @@ function roleForm(f){
     else a.append(el("button",{class:"btn ghost",type:"button",onclick:()=>{S.confirm="rd"+f.id;render();}},"Amt löschen"));
   }
   box.append(a);
+  return box;
+}
+
+/* ---------- News ---------- */
+const NKIND={termin:"Termin", hinweis:"Hinweis"};
+async function loadNews(){
+  try{ S.news=(await call("wt_news",{p_code:S.login.code}))||[]; S.newsErr=false; }
+  catch(err){ S.news=[]; S.newsErr=true; handleError(err,"Die News konnten nicht geladen werden."); }
+}
+function ensureNews(){ if(S.news===null && !S.newsLoading && S.login){ S.newsLoading=true; loadNews().then(()=>{ S.newsLoading=false; render(); }); } }
+function upcoming(){ const t=isoToday(); return (S.news||[]).filter(n=>n.kind==="termin"&&n.event_date&&n.event_date>=t).sort((a,b)=>(a.event_date+(a.event_time||"")).localeCompare(b.event_date+(b.event_time||""))); }
+function newsView(){
+  const box=el("div",{class:"stack"});
+  if(!S.news){ box.append(el("div",{class:"empty"},"Wird geladen …")); return box; }
+  box.append(el("div",{class:"boardbar"},
+    el("p",{class:"muted intro",style:"margin:0"},"Termine und wichtige Hinweise für die Mannschaft."),
+    el("button",{class:"btn primary",onclick:()=>{S.newsForm={kind:"termin",title:"",event_date:"",event_time:"",body:""};render();}},"+ Neuer Eintrag")));
+  if(S.newsErr) box.append(el("div",{class:"notice warn"},"Die News konnten nicht geladen werden. Ist das Datenbank-Update (03_aemter_news.sql) schon eingespielt?"));
+  if(S.newsForm && !S.newsForm.id) box.append(newsForm(S.newsForm));
+  const today=isoToday(), up=upcoming();
+  const hints=S.news.filter(n=>n.kind==="hinweis").sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+  const past=S.news.filter(n=>n.kind==="termin"&&!(n.event_date>=today)).sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date)));
+  box.append(el("h3",{class:"grouph"},"Wichtige Hinweise",el("span",{class:"muted"}," · "+hints.length)));
+  if(!hints.length) box.append(el("p",{class:"muted none"},"Gerade keine Hinweise."));
+  for(const n of hints) box.append(newsCard(n));
+  box.append(el("h3",{class:"grouph"},"Kommende Termine",el("span",{class:"muted"}," · "+up.length)));
+  if(!up.length) box.append(el("p",{class:"muted none"},"Keine Termine eingetragen."));
+  for(const n of up) box.append(newsCard(n));
+  if(past.length){
+    box.append(el("button",{class:"btn ghost donebtn",onclick:()=>{S.showPast=!S.showPast;render();}},(S.showPast?"▾ ":"▸ ")+"Vergangene Termine · "+past.length));
+    if(S.showPast) for(const n of past) box.append(newsCard(n,true));
+  }
+  return box;
+}
+function newsCard(n,past){
+  if(S.newsForm && S.newsForm.id===n.id) return newsForm(S.newsForm);
+  const termin=n.kind==="termin";
+  const d=termin&&n.event_date?new Date(n.event_date+"T12:00:00"):null;
+  const badge = d ? el("div",{class:"ndate"},el("span",{},d.toLocaleDateString("de-DE",{weekday:"short"})),el("b",{},d.getDate()),el("span",{},d.toLocaleDateString("de-DE",{month:"short"})))
+                  : el("div",{class:"ndate hint","aria-hidden":"true"},el("b",{},"!"));
+  const body=el("div",{class:"tbody"});
+  body.append(el("div",{class:"thead"},el("h3",{},n.title),el("span",{class:"pill "+(termin?"kind-mittel":"warnp")},NKIND[n.kind]||"")));
+  if(termin&&n.event_date) body.append(el("div",{class:"tmeta"},el("span",{class:"due"},fmtDay(n.event_date)+(n.event_time?" · "+n.event_time+" Uhr":""))));
+  if(n.body) body.append(el("div",{class:"comment"},n.body));
+  body.append(el("div",{class:"muted small"},"Eingetragen"+(n.author?" von "+n.author:"")+(n.created_at?" am "+fmtDate(n.created_at):"")));
+  const a=el("div",{class:"actions"});
+  a.append(el("button",{class:"btn ghost",onclick:()=>{S.newsForm={...n,event_date:n.event_date||"",event_time:n.event_time||""};render();}},"Bearbeiten"));
+  if(S.confirm==="n"+n.id) a.append(el("span",{class:"confirm"},"Eintrag löschen?",
+    el("button",{class:"btn danger",onclick:()=>{S.confirm=null;boardCall("wt_news_delete",{p_id:n.id},"Gelöscht",loadNews);}},"Löschen"),
+    el("button",{class:"btn ghost",onclick:()=>{S.confirm=null;render();}},"Nein")));
+  else a.append(el("button",{class:"btn ghost",onclick:()=>{S.confirm="n"+n.id;render();}},"Löschen"));
+  body.append(a);
+  return el("article",{class:"news"+(past?" isdone":"")},badge,body);
+}
+function newsForm(f){
+  const box=el("form",{class:"panel tform",onsubmit:async ev=>{
+    ev.preventDefault();
+    if(!f.title.trim()){ toast("Bitte einen Titel eingeben."); return; }
+    if(f.kind==="termin"&&!f.event_date){ toast("Bitte ein Datum für den Termin angeben."); return; }
+    const ok=await boardCall("wt_news_save",{p_id:f.id||null,p_kind:f.kind,p_title:f.title,p_body:f.body||"",
+      p_date:f.kind==="termin"?f.event_date:null,p_time:f.kind==="termin"&&f.event_time?f.event_time:null,p_author:myName()||"Trainerin"},
+      f.id?"Gespeichert":"Eingetragen",loadNews);
+    if(ok){ S.newsForm=null; render(); }
+  }});
+  box.append(el("h3",{},f.id?"Eintrag bearbeiten":"Neuer Eintrag"));
+  const kind=el("div",{class:"tabs seg small",role:"radiogroup","aria-label":"Art"});
+  for(const [k,l] of Object.entries(NKIND)) kind.append(el("button",{type:"button",role:"radio","aria-checked":String(f.kind===k),"aria-selected":String(f.kind===k),onclick:()=>{f.kind=k;render();}},l));
+  box.append(el("div",{class:"f"},"Art",kind));
+  box.append(el("label",{class:"f"},"Titel",el("input",{id:"news-title",value:f.title,maxlength:"120",placeholder:f.kind==="termin"?"z. B. Gemeinsames Ergo-Training":"z. B. Halle am Samstag geschlossen",oninput:e=>{f.title=e.target.value;}})));
+  if(f.kind==="termin") box.append(el("div",{class:"row2"},
+    el("label",{class:"f"},"Datum",el("input",{id:"news-date",type:"date",value:f.event_date||"",oninput:e=>{f.event_date=e.target.value;}})),
+    el("label",{class:"f"},"Uhrzeit (optional)",el("input",{id:"news-time",type:"time",value:f.event_time||"",oninput:e=>{f.event_time=e.target.value;}}))));
+  box.append(el("label",{class:"f"},"Details (optional)",el("textarea",{id:"news-body",maxlength:"2000",placeholder:"Ort, Treffpunkt, was mitbringen …",oninput:e=>{f.body=e.target.value;}},f.body||"")));
+  box.append(el("div",{class:"actions"},
+    el("button",{class:"btn primary",type:"submit",disabled:S.busy},f.id?"Speichern":"Eintragen"),
+    el("button",{class:"btn ghost",type:"button",onclick:()=>{S.newsForm=null;render();}},"Abbrechen")));
   return box;
 }
 
