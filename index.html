@@ -216,6 +216,7 @@ tr.pending td{color:var(--muted)}
 .btn.danger{background:var(--warn);border-color:var(--warn);color:var(--surface)}
 .confirm{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;font-weight:600}
 .tform{display:flex;flex-direction:column;gap:12px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media (max-width:560px){.row2{grid-template-columns:1fr}}
 .namegrid.pick button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -247,6 +248,27 @@ tr.pending td{color:var(--muted)}
 .ndate b{font-family:var(--f-display);font-size:28px;line-height:1}
 .ndate span{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .ndate.hint{background:transparent;border:2px solid var(--warn);color:var(--warn);min-height:58px}
+.ndate.pay{background:var(--done);color:var(--surface)}
+.ndate.pay b{font-size:24px}
+.pill.kind-pay{background:var(--done);color:var(--surface)}
+.paybar{height:8px;border-radius:999px;background:var(--sunken);overflow:hidden}
+.paybar span{display:block;height:100%;background:var(--done)}
+.paystate{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px}
+.paystate .ok{font-weight:600;color:var(--done)}
+.paylist{display:flex;flex-direction:column;gap:8px;border-top:1px dashed var(--line);padding-top:10px}
+.paylist h4{margin:0;font-size:13px;font-weight:600;color:var(--muted)}
+button.person{border:1px solid transparent;cursor:pointer;font:inherit;font-size:13px;color:inherit}
+button.person:hover{border-color:var(--line)}
+.person.paid{background:var(--done);color:var(--surface)}
+.amounts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
+.amt{border:1.5px solid var(--done);color:var(--done);border-radius:999px;padding:2px 11px;font-weight:700}
+.anon{font-size:13px;color:var(--muted)}
+.bankbox{background:var(--sunken);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.bankbox .lbl{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.iban{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:600;letter-spacing:.02em;overflow-wrap:anywhere}
+.ibanrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.ibanrow .btn{font-size:13px;padding:3px 9px}
+.bankpanel{display:flex;flex-direction:column;gap:10px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-weight:600;z-index:20;max-width:calc(100% - 32px)}
 .empty{padding:28px 18px;text-align:center;color:var(--muted)}
 @media (prefers-reduced-motion:no-preference){.unit,.wk{transition:border-color .15s,background .15s}}
@@ -367,7 +389,7 @@ function lastAt(doc){ const e=(doc&&doc.entries)||{}; let m=null; for(const v of
 const CFG = window.WT_CONFIG || {};
 const LS_KEY = "wt-login";
 const S = { sb:null, login:null, role:null, me:undefined, all:null, board:null, bv:null, tf:null, taskForm:null, roleForm:null, confirm:null, take:null, histOpen:null, showDone:false, busy:false, allLoading:false, boardLoading:false,
-  news:null, newsLoading:false, newsErr:false, newsForm:null, showPast:false,
+  news:null, newsLoading:false, newsErr:false, newsForm:null, showPast:false, payOpen:null, bank:null, bankForm:null,
   tab:null, week:null, editing:null, draft:{}, sel:null, readonly:false, regEdit:false, loaded:false,
   auth:{code:"", busy:false, step:"code", role:null} };
 function isCoach(){ return S.role==="coach"; }
@@ -426,14 +448,14 @@ async function saveProfile(name,group){
 }
 function logout(){
   writeLogin(null);
-  Object.assign(S,{login:null, role:null, me:undefined, all:null, board:null, news:null, newsForm:null, taskForm:null, roleForm:null, confirm:null, take:null, tab:null, week:null, editing:null, sel:null, regEdit:false,
+  Object.assign(S,{login:null, role:null, me:undefined, all:null, board:null, news:null, newsForm:null, bank:null, bankForm:null, taskForm:null, roleForm:null, confirm:null, take:null, tab:null, week:null, editing:null, sel:null, regEdit:false,
     auth:{code:"", busy:false, step:"code", role:null}});
   render();
 }
 
 /* ---------- Navigation ---------- */
 function route(){ const h=(location.hash||"").replace(/^#/,""); return ["training","aufgaben","news"].includes(h)?h:"start"; }
-window.addEventListener("hashchange",()=>{ S.editing=null; S.taskForm=null; S.roleForm=null; S.newsForm=null; S.take=null; S.confirm=null; window.scrollTo(0,0); render(); });
+window.addEventListener("hashchange",()=>{ S.editing=null; S.taskForm=null; S.roleForm=null; S.newsForm=null; S.bankForm=null; S.take=null; S.confirm=null; window.scrollTo(0,0); render(); });
 const HEAD = {
   start:   {eyebrow:"Saison 2026/27", title:"HRC Rennruderinnen"},
   training:{eyebrow:"Rennruderinnen · 19.10.2026 – 22.02.2027", title:"Wintertraining 26/27"},
@@ -472,7 +494,7 @@ function render(){
   bar.append(el("span",{class:"muted"}, isCoach()?"Trainerin":S.login.name), el("button",{class:"btn ghost",onclick:logout},"Abmelden"));
 
   if(r==="start"){ ensureBoard(); ensureNews(); app.append(startView()); return; }
-  if(r==="news"){ ensureNews(); app.append(newsView()); return; }
+  if(r==="news"){ ensureNews(); ensureBoard(); app.append(newsView()); return; }
   if(r==="aufgaben"){ ensureBoard(); app.append(boardView()); return; }
 
   // Wintertraining
@@ -516,8 +538,9 @@ function startView(){
   grid.append(tile("#aufgaben","Organisation","Wer macht was?",boardLine,ICON_LIST));
   let newsLine="Termine und wichtige Hinweise";
   if(S.news){
-    const next=upcoming()[0], hints=S.news.filter(n=>n.kind==="hinweis").length;
-    if(next) newsLine="Nächster Termin: "+fmtDay(next.event_date)+" · "+next.title;
+    const next=upcoming()[0], hints=S.news.filter(n=>n.kind==="hinweis").length, pay=openPayments();
+    if(pay.length) newsLine="Bitte abhaken: "+pay[0].title+(pay.length>1?" (+"+(pay.length-1)+")":"");
+    else if(next) newsLine="Nächster Termin: "+fmtDay(next.event_date)+" · "+next.title;
     else if(hints) newsLine=hints+(hints===1?" wichtiger Hinweis":" wichtige Hinweise");
   }
   grid.append(tile("#news","Aktuelles","News",newsLine,ICON_NEWS));
@@ -838,7 +861,7 @@ async function boardCall(fn,args,okMsg,reload){
   S.busy=true; render();
   try{ await call(fn,{p_code:S.login.code,...args}); await (reload||loadBoard)(); if(okMsg) toast(okMsg); return true; }
   catch(err){ const m=err.message||"";
-    handleError(err, /duplicate|unique/.test(m)?"Das gibt es schon.":/elected_role/.test(m)?"Gewählte Vereinsämter kann nur die Trainerin eintragen oder ändern.":/function .* does not exist|Could not find the function/i.test(m)?"Die Datenbank ist noch nicht aktualisiert (03_aemter_news.sql).":"Speichern fehlgeschlagen. Bitte noch einmal versuchen."); return false; }
+    handleError(err, /duplicate|unique/.test(m)?"Das gibt es schon.":/elected_role/.test(m)?"Gewählte Vereinsämter kann nur die Trainerin eintragen oder ändern.":/not_allowed/.test(m)?"Das dürfen nur die Trainerin und die Kassenwartin ändern.":/function .* does not exist|Could not find the function/i.test(m)?"Die Datenbank ist noch nicht aktualisiert (SQL-Dateien im Ordner supabase).":"Speichern fehlgeschlagen. Bitte noch einmal versuchen."); return false; }
   finally{ S.busy=false; render(); }
 }
 function allNames(){
@@ -1073,10 +1096,80 @@ function roleForm(f){
 }
 
 /* ---------- News ---------- */
-const NKIND={termin:"Termin", hinweis:"Hinweis"};
+const NKIND={termin:"Termin", hinweis:"Hinweis", zahlung:"Zahlung"};
+function amountsOf(n){ const a=Array.isArray(n.amounts)&&n.amounts.length?n.amounts:(n.amount!=null?[n.amount]:[]); return a.map(Number).filter(x=>!isNaN(x)); }
+function fmtIban(v){ return String(v||"").replace(/\s/g,"").toUpperCase().replace(/(.{4})/g,"$1 ").trim(); }
+function ibanValid(v){
+  const s=String(v||"").replace(/\s/g,"").toUpperCase();
+  if(!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(s)) return false;
+  const r=(s.slice(4)+s.slice(0,4)).replace(/[A-Z]/g,c=>String(c.charCodeAt(0)-55));
+  let m=0; for(const ch of r) m=(m*10+ +ch)%97; return m===1;
+}
+function hasBank(){ return !!(S.bank&&S.bank.iban); }
+function bankBox(){
+  const b=S.bank||{};
+  const copy=el("button",{class:"btn ghost",type:"button",onclick:async()=>{
+    try{ await navigator.clipboard.writeText(b.iban); toast("IBAN kopiert"); }catch{ toast("Kopieren nicht möglich – bitte markieren."); } }},"IBAN kopieren");
+  return el("div",{class:"bankbox"},
+    el("span",{class:"lbl"},"Bankverbindung Mannschaftskasse"),
+    b.holder?el("div",{},el("b",{},b.holder)):null,
+    el("div",{class:"ibanrow"},el("span",{class:"iban"},fmtIban(b.iban)),copy),
+    (b.bic||b.bank)?el("div",{class:"muted small"},[b.bank,b.bic?"BIC "+b.bic:""].filter(Boolean).join(" · ")):null);
+}
+function bankPanel(){
+  const box=el("div",{class:"panel bankpanel"});
+  const mgr=canManagePay(), f=S.bankForm;
+  if(!mgr) return null;   // Ruderinnen sehen die Bankverbindung direkt in der Zahlung
+  if(f){
+    const save=async ev=>{
+      ev.preventDefault();
+      if(f.iban.trim()&&!ibanValid(f.iban)){ toast("Die IBAN scheint nicht zu stimmen. Bitte prüfen."); return; }
+      const ok=await boardCall("wt_bank_save",{p_holder:f.holder,p_iban:f.iban,p_bic:f.bic,p_bank:f.bank,p_actor:myName()},"Bankverbindung gespeichert",loadNews);
+      if(ok){ S.bankForm=null; render(); }
+    };
+    return el("form",{class:"panel tform",onsubmit:save},
+      el("h3",{},"Bankverbindung der Mannschaftskasse"),
+      el("label",{class:"f"},"Kontoinhaber/in",el("input",{id:"bank-holder",maxlength:"100",value:f.holder,placeholder:"z. B. HRC Mannschaftskasse Frauen",oninput:e=>{f.holder=e.target.value;}})),
+      el("label",{class:"f"},"IBAN",el("input",{id:"bank-iban",maxlength:"42",value:f.iban,autocomplete:"off",placeholder:"DE.. .... .... .... .... ..",oninput:e=>{f.iban=e.target.value;}})),
+      el("div",{class:"row2"},
+        el("label",{class:"f"},"Bank (optional)",el("input",{id:"bank-name",maxlength:"100",value:f.bank,oninput:e=>{f.bank=e.target.value;}})),
+        el("label",{class:"f"},"BIC (optional)",el("input",{id:"bank-bic",maxlength:"11",value:f.bic,oninput:e=>{f.bic=e.target.value;}}))),
+      el("p",{class:"muted small",style:"margin:0"},"Ändern können nur die Trainerin und die Kassenwartin."),
+      el("div",{class:"actions"},el("button",{class:"btn primary",type:"submit",disabled:S.busy},"Speichern"),
+        el("button",{class:"btn ghost",type:"button",onclick:()=>{S.bankForm=null;render();}},"Abbrechen")));
+  }
+  const edit=()=>{ const b=S.bank||{}; S.bankForm={holder:b.holder||"",iban:fmtIban(b.iban),bic:b.bic||"",bank:b.bank||""}; render(); };
+  if(hasBank()){
+    box.append(bankBox());
+    const b=S.bank;
+    if(mgr) box.append(el("div",{class:"actions"},el("button",{class:"btn ghost",onclick:edit},"Bankverbindung ändern"),
+      b.updated_at?el("span",{class:"muted small"},"zuletzt geändert"+(b.updated_by?" von "+b.updated_by:"")+" am "+fmtDate(b.updated_at)):null));
+  } else if(mgr){
+    box.append(el("p",{class:"muted",style:"margin:0"},"Noch keine Bankverbindung hinterlegt."),
+      el("div",{class:"actions"},el("button",{class:"btn primary",onclick:edit},"Bankverbindung hinterlegen")));
+  } else return null;
+  return box;
+}
+function fmtEuro(v){ if(v==null||v==="") return ""; const n=Number(v); return isNaN(n)?"":n.toLocaleString("de-DE",{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2})+" €"; }
+function checksOf(n){ return Array.isArray(n.checks)?n.checks:[]; }
+function hasPaid(n,name){ return !!name&&checksOf(n).some(c=>c.name===name); }
+// Wer soll zahlen? Alle Ruderinnen aus der Liste, angemeldete Namen und alle, die schon abgehakt haben
+function payNames(n){
+  const set=new Set([...ROSTER[1],...ROSTER[2],...((S.board&&S.board.names)||[]),...checksOf(n).map(c=>c.name)]);
+  return [...set].sort((a,b)=>a.localeCompare(b,"de"));
+}
+// Trainerin und Kassenwartin dürfen auch für andere abhaken (z. B. bei Barzahlung)
+function canManagePay(){
+  if(isCoach()) return true;
+  const me=myName(); if(!me||!S.board) return false;
+  return S.board.roles.some(r=>/kasse/i.test(r.title)&&holdersOf(r).some(h=>h.holder===me));
+}
+function openPayments(){ const me=myName(); return (S.news||[]).filter(n=>n.kind==="zahlung"&&me&&!hasPaid(n,me)); }
 async function loadNews(){
   try{ S.news=(await call("wt_news",{p_code:S.login.code}))||[]; S.newsErr=false; }
-  catch(err){ S.news=[]; S.newsErr=true; handleError(err,"Die News konnten nicht geladen werden."); }
+  catch(err){ S.news=[]; S.newsErr=true; handleError(err,"Die News konnten nicht geladen werden."); return; }
+  try{ S.bank=(await call("wt_bank",{p_code:S.login.code}))||{}; }
+  catch(err){ S.bank={}; console.error(err); }
 }
 function ensureNews(){ if(S.news===null && !S.newsLoading && S.login){ S.newsLoading=true; loadNews().then(()=>{ S.newsLoading=false; render(); }); } }
 function upcoming(){ const t=isoToday(); return (S.news||[]).filter(n=>n.kind==="termin"&&n.event_date&&n.event_date>=t).sort((a,b)=>(a.event_date+(a.event_time||"")).localeCompare(b.event_date+(b.event_time||""))); }
@@ -1084,11 +1177,17 @@ function newsView(){
   const box=el("div",{class:"stack"});
   if(!S.news){ box.append(el("div",{class:"empty"},"Wird geladen …")); return box; }
   box.append(el("div",{class:"boardbar"},
-    el("p",{class:"muted intro",style:"margin:0"},"Termine und wichtige Hinweise für die Mannschaft."),
-    el("button",{class:"btn primary",onclick:()=>{S.newsForm={kind:"termin",title:"",event_date:"",event_time:"",body:""};render();}},"+ Neuer Eintrag")));
+    el("p",{class:"muted intro",style:"margin:0"},"Termine, wichtige Hinweise und Zahlungen für die Mannschaft."),
+    el("button",{class:"btn primary",onclick:()=>{S.newsForm={kind:"termin",title:"",event_date:"",event_time:"",body:"",amts:["","",""]};render();}},"+ Neuer Eintrag")));
   if(S.newsErr) box.append(el("div",{class:"notice warn"},"Die News konnten nicht geladen werden. Ist das Datenbank-Update (03_aemter_news.sql) schon eingespielt?"));
   if(S.newsForm && !S.newsForm.id) box.append(newsForm(S.newsForm));
   const today=isoToday(), up=upcoming();
+  const pays=S.news.filter(n=>n.kind==="zahlung").sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+  if(pays.length||canManagePay()){
+    box.append(el("h3",{class:"grouph"},"Zahlungen",el("span",{class:"muted"}," · "+pays.length)));
+    const bp=bankPanel(); if(bp) box.append(bp);
+    for(const n of pays) box.append(newsCard(n));
+  }
   const hints=S.news.filter(n=>n.kind==="hinweis").sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
   const past=S.news.filter(n=>n.kind==="termin"&&!(n.event_date>=today)).sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date)));
   box.append(el("h3",{class:"grouph"},"Wichtige Hinweise",el("span",{class:"muted"}," · "+hints.length)));
@@ -1105,6 +1204,7 @@ function newsView(){
 }
 function newsCard(n,past){
   if(S.newsForm && S.newsForm.id===n.id) return newsForm(S.newsForm);
+  if(n.kind==="zahlung") return payCard(n);
   const termin=n.kind==="termin";
   const d=termin&&n.event_date?new Date(n.event_date+"T12:00:00"):null;
   const badge = d ? el("div",{class:"ndate"},el("span",{},d.toLocaleDateString("de-DE",{weekday:"short"})),el("b",{},d.getDate()),el("span",{},d.toLocaleDateString("de-DE",{month:"short"})))
@@ -1115,21 +1215,78 @@ function newsCard(n,past){
   if(n.body) body.append(el("div",{class:"comment"},n.body));
   body.append(el("div",{class:"muted small"},"Eingetragen"+(n.author?" von "+n.author:"")+(n.created_at?" am "+fmtDate(n.created_at):"")));
   const a=el("div",{class:"actions"});
-  a.append(el("button",{class:"btn ghost",onclick:()=>{S.newsForm={...n,event_date:n.event_date||"",event_time:n.event_time||""};render();}},"Bearbeiten"));
+  newsActions(n,a);
+  body.append(a);
+  return el("article",{class:"news"+(past?" isdone":"")},badge,body);
+}
+function newsActions(n,a){
+  a.append(el("button",{class:"btn ghost",onclick:()=>{S.newsForm={...n,event_date:n.event_date||"",event_time:n.event_time||"",amts:[0,1,2].map(i=>amountsOf(n)[i]==null?"":String(amountsOf(n)[i]).replace(".",","))};render();}},"Bearbeiten"));
   if(S.confirm==="n"+n.id) a.append(el("span",{class:"confirm"},"Eintrag löschen?",
     el("button",{class:"btn danger",onclick:()=>{S.confirm=null;boardCall("wt_news_delete",{p_id:n.id},"Gelöscht",loadNews);}},"Löschen"),
     el("button",{class:"btn ghost",onclick:()=>{S.confirm=null;render();}},"Nein")));
   else a.append(el("button",{class:"btn ghost",onclick:()=>{S.confirm="n"+n.id;render();}},"Löschen"));
-  body.append(a);
-  return el("article",{class:"news"+(past?" isdone":"")},badge,body);
+}
+function payCard(n){
+  const me=myName(), paid=hasPaid(n,me), mgr=canManagePay();
+  const names=payNames(n), done=checksOf(n), doneSet=new Set(done.map(c=>c.name));
+  const missing=names.filter(x=>!doneSet.has(x));
+  const overdue=!!(n.event_date&&n.event_date<isoToday()&&missing.length);
+  const badge=el("div",{class:"ndate pay","aria-hidden":"true"},el("b",{},"€"));
+  const body=el("div",{class:"tbody"});
+  body.append(el("div",{class:"thead"},el("h3",{},n.title),el("span",{class:"pill kind-pay"},"Zahlung")));
+  const amts=amountsOf(n);
+  const meta=[n.event_date?el("span",{class:"due"+(overdue?" over":"")},"fällig bis "+fmtDay(n.event_date,true)):null].filter(Boolean);
+  if(meta.length) body.append(el("div",{class:"tmeta"},meta));
+  if(amts.length) body.append(el("div",{class:"amounts"},el("span",{},amts.length>1?"Betrag zur Auswahl:":"Betrag:"),amts.map(a=>el("span",{class:"amt"},fmtEuro(a)))));
+  if(n.body) body.append(el("div",{class:"comment"},n.body));
+  if(hasBank()) body.append(bankBox());
+  body.append(el("div",{class:"anon"},"🔒 Anonym: Gespeichert wird nur, dass du eingezahlt hast – nicht, welchen Betrag."));
+  // Eigener Status
+  if(me){
+    const mine=done.find(c=>c.name===me);
+    body.append(el("div",{class:"paystate"}, paid
+      ? [el("span",{class:"ok"},"✓ Du hast eingezahlt"+(mine&&mine.checked_at?" (abgehakt am "+fmtDate(mine.checked_at)+")":"")),
+         el("button",{class:"btn ghost",disabled:S.busy,onclick:()=>boardCall("wt_news_check",{p_id:n.id,p_name:me,p_done:false},"Haken entfernt",loadNews)},"Rückgängig")]
+      : [el("button",{class:"btn primary",disabled:S.busy,onclick:()=>boardCall("wt_news_check",{p_id:n.id,p_name:me,p_done:true},"Danke! Als eingezahlt abgehakt",loadNews)},"Ich habe eingezahlt")]));
+  }
+  // Fortschritt
+  const pct=names.length?Math.round(done.length/names.length*100):0;
+  body.append(el("div",{class:"muted small"},done.length+" von "+names.length+" haben eingezahlt"));
+  body.append(el("div",{class:"paybar",role:"progressbar","aria-valuenow":String(pct),"aria-valuemin":"0","aria-valuemax":"100"},el("span",{style:"width:"+pct+"%"})));
+  // Listen
+  const open=S.payOpen===n.id;
+  body.append(el("button",{class:"btn ghost hist",onclick:()=>{S.payOpen=open?null:n.id;render();}},(open?"▾ ":"▸ ")+"Wer fehlt noch? · "+missing.length));
+  if(open){
+    const chipFor=(name,isPaid)=>mgr
+      ? el("button",{class:"person"+(isPaid?" paid":""),disabled:S.busy,title:isPaid?"Haken entfernen":"Als eingezahlt abhaken",
+          onclick:()=>boardCall("wt_news_check",{p_id:n.id,p_name:name,p_done:!isPaid},isPaid?name+": Haken entfernt":name+": eingezahlt",loadNews)},(isPaid?"✓ ":"")+name)
+      : el("span",{class:"person"+(isPaid?" paid":"")+(name===me?" isme":"")},(isPaid?"✓ ":"")+name);
+    const list=el("div",{class:"paylist"});
+    if(mgr) list.append(el("p",{class:"muted small",style:"margin:0"},"Antippen, um für jemanden abzuhaken oder den Haken zu entfernen (z. B. bei Barzahlung)."));
+    list.append(el("h4",{},"Noch offen · "+missing.length), missing.length?el("div",{class:"people"},missing.map(x=>chipFor(x,false))):el("p",{class:"muted small",style:"margin:0"},"Alle haben eingezahlt 🎉"));
+    list.append(el("h4",{},"Eingezahlt · "+done.length), done.length?el("div",{class:"people"},done.map(c=>chipFor(c.name,true))):el("p",{class:"muted small",style:"margin:0"},"Noch niemand."));
+    body.append(list);
+  }
+  body.append(el("div",{class:"muted small"},"Eingetragen"+(n.author?" von "+n.author:"")+(n.created_at?" am "+fmtDate(n.created_at):"")));
+  const a=el("div",{class:"actions"}); newsActions(n,a); body.append(a);
+  return el("article",{class:"news"},badge,body);
 }
 function newsForm(f){
   const box=el("form",{class:"panel tform",onsubmit:async ev=>{
     ev.preventDefault();
     if(!f.title.trim()){ toast("Bitte einen Titel eingeben."); return; }
     if(f.kind==="termin"&&!f.event_date){ toast("Bitte ein Datum für den Termin angeben."); return; }
+    let amounts=null;
+    if(f.kind==="zahlung"){
+      amounts=[];
+      for(const raw of (f.amts||[])){
+        const t=String(raw||"").replace(/\s|€/g,"").replace(",","."); if(!t) continue;
+        const v=Number(t); if(isNaN(v)||v<0){ toast("Bitte gültige Beträge eingeben, z. B. 40 oder 37,50."); return; }
+        amounts.push(v);
+      }
+    }
     const ok=await boardCall("wt_news_save",{p_id:f.id||null,p_kind:f.kind,p_title:f.title,p_body:f.body||"",
-      p_date:f.kind==="termin"?f.event_date:null,p_time:f.kind==="termin"&&f.event_time?f.event_time:null,p_author:myName()||"Trainerin"},
+      p_date:(f.kind==="termin"||f.kind==="zahlung")&&f.event_date?f.event_date:null,p_time:f.kind==="termin"&&f.event_time?f.event_time:null,p_author:myName()||"Trainerin",p_amounts:amounts},
       f.id?"Gespeichert":"Eingetragen",loadNews);
     if(ok){ S.newsForm=null; render(); }
   }});
@@ -1137,11 +1294,18 @@ function newsForm(f){
   const kind=el("div",{class:"tabs seg small",role:"radiogroup","aria-label":"Art"});
   for(const [k,l] of Object.entries(NKIND)) kind.append(el("button",{type:"button",role:"radio","aria-checked":String(f.kind===k),"aria-selected":String(f.kind===k),onclick:()=>{f.kind=k;render();}},l));
   box.append(el("div",{class:"f"},"Art",kind));
-  box.append(el("label",{class:"f"},"Titel",el("input",{id:"news-title",value:f.title,maxlength:"120",placeholder:f.kind==="termin"?"z. B. Gemeinsames Ergo-Training":"z. B. Halle am Samstag geschlossen",oninput:e=>{f.title=e.target.value;}})));
+  box.append(el("label",{class:"f"},"Titel",el("input",{id:"news-title",value:f.title,maxlength:"120",placeholder:f.kind==="termin"?"z. B. Gemeinsames Ergo-Training":f.kind==="zahlung"?"z. B. Jahresbeitrag Mannschaftskasse 2027":"z. B. Halle am Samstag geschlossen",oninput:e=>{f.title=e.target.value;}})));
   if(f.kind==="termin") box.append(el("div",{class:"row2"},
     el("label",{class:"f"},"Datum",el("input",{id:"news-date",type:"date",value:f.event_date||"",oninput:e=>{f.event_date=e.target.value;}})),
     el("label",{class:"f"},"Uhrzeit (optional)",el("input",{id:"news-time",type:"time",value:f.event_time||"",oninput:e=>{f.event_time=e.target.value;}}))));
-  box.append(el("label",{class:"f"},"Details (optional)",el("textarea",{id:"news-body",maxlength:"2000",placeholder:"Ort, Treffpunkt, was mitbringen …",oninput:e=>{f.body=e.target.value;}},f.body||"")));
+  if(f.kind==="zahlung"){
+    f.amts=f.amts||["","",""];
+    box.append(el("div",{class:"f"},"Beträge zur Auswahl in € (leere Felder werden ignoriert)",
+      el("div",{class:"row3"},[0,1,2].map(i=>el("input",{id:"news-amount-"+i,inputmode:"decimal","aria-label":"Betrag "+(i+1),value:f.amts[i]||"",placeholder:["z. B. 30","z. B. 50","z. B. 80"][i],oninput:e=>{f.amts[i]=e.target.value;}})))));
+    box.append(el("p",{class:"muted small",style:"margin:-4px 0 0"},"Beim Abhaken wird nicht gespeichert, wer welchen Betrag zahlt."));
+    box.append(el("label",{class:"f"},"Fällig bis (optional)",el("input",{id:"news-date",type:"date",value:f.event_date||"",oninput:e=>{f.event_date=e.target.value;}})));
+  }
+  box.append(el("label",{class:"f"},"Details (optional)",el("textarea",{id:"news-body",maxlength:"2000",placeholder:f.kind==="zahlung"?"Verwendungszweck, bis wann, an wen bar zahlen … (die Bankverbindung wird automatisch angezeigt)":"Ort, Treffpunkt, was mitbringen …",oninput:e=>{f.body=e.target.value;}},f.body||"")));
   box.append(el("div",{class:"actions"},
     el("button",{class:"btn primary",type:"submit",disabled:S.busy},f.id?"Speichern":"Eintragen"),
     el("button",{class:"btn ghost",type:"button",onclick:()=>{S.newsForm=null;render();}},"Abbrechen")));
